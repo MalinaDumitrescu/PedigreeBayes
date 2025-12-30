@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PedigreeRisk – Autosomal Recessive</title>
+
+  <style>
+    body {
+      font-family: system-ui, Arial;
+      margin: 0;
+      padding: 24px;
+      background: #fff;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    h1 { margin: 0; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 16px; background: #fff; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+    label { font-size: 14px; }
+    input, select, button { padding: 8px 10px; }
+    button { cursor: pointer; }
+    .small { font-size: 12px; color: #666; }
+    .danger { color: #b00020; }
+    .ok { color: #0b6b0b; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas; font-size: 12px; }
+    .list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+
+    .person {
+      border: 1px solid #eee; border-radius: 10px; padding: 10px;
+      display: grid; grid-template-columns: 140px 1fr 1fr 1fr auto;
+      gap: 10px; align-items: center;
+    }
+    @media (max-width: 980px) {
+      .person { grid-template-columns: 1fr; }
+    }
+
+    .person b { font-size: 14px; }
+    .pill { display:inline-block; padding: 2px 8px; border: 1px solid #ddd; border-radius: 999px; font-size: 12px; color:#444; }
+    hr { border: none; border-top: 1px solid #eee; margin: 12px 0; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <h1 id="title">PedigreeRisk – Autosomal Recessive</h1>
+        <p class="small" id="subtitle"></p>
+      </div>
+
+      <div class="row" style="margin:0">
+        <label for="langSelect" class="small" id="langLabel"></label>
+        <select id="langSelect">
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2 id="hPrior"></h2>
+
+        <div class="row">
+          <label><input type="radio" name="priorMode" value="carrier_freq" checked> <span id="priorCarrierLabel"></span></label>
+          <label><input type="radio" name="priorMode" value="prevalence"> <span id="priorPrevLabel"></span></label>
+        </div>
+
+        <div class="row">
+          <label id="valueLabel"></label>
+          <!-- NOTE: min/max/step are updated dynamically based on mode -->
+          <input id="priorValue" type="number" value="0.02" />
+          <span class="small" id="priorHint"></span>
+        </div>
+
+        <hr />
+
+        <h2 id="hFacts"></h2>
+
+        <div class="row">
+          <button id="addMaternalGP"></button>
+          <button id="addPaternalGP"></button>
+        </div>
+        <div class="row">
+          <button id="addMatUncle"></button>
+          <button id="addPatUncle"></button>
+        </div>
+        <div class="row">
+          <button id="addMatSibling"></button>
+          <button id="addPatSibling"></button>
+        </div>
+        <div class="row">
+          <button id="addCousinFromLast"></button>
+          <span class="small" id="cousinHint"></span>
+        </div>
+
+        <p class="small" id="tipText"></p>
+
+        <hr />
+
+        <h2 id="hPeople"></h2>
+        <div class="list" id="peopleList"></div>
+
+        <details>
+          <summary id="jsonSummary"></summary>
+          <pre id="jsonBox" class="mono"></pre>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2 id="hCompute"></h2>
+
+        <div class="row">
+          <label id="motherLabel"></label>
+          <select id="motherId"></select>
+          <label id="fatherLabel"></label>
+          <select id="fatherId"></select>
+          <button id="computeBtn"></button>
+        </div>
+
+        <p id="statusMsg" class="small"></p>
+
+        <h3 id="childResultTitle"></h3>
+        <div id="resultBox" class="small">—</div>
+
+        <h3 id="parentsTitle"></h3>
+        <div id="parentsBox" class="small">—</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // language support DE/EN
+  const I18N = {
+    en: {
+      subtitle: "Preset UI → auto-generates pedigree JSON + supports soft evidence + Hardy–Weinberg prior.",
+      langLabel: "Language:",
+      hPrior: "1) Disease settings (Prior)",
+      priorCarrierLabel: "Carrier frequency (P(Aa))",
+      priorPrevLabel: "Prevalence (P(aa))",
+      valueLabel: "Value:",
+      hintCarrier: "e.g. 0.02 = 2% carriers (P(Aa))",
+      hintPrev: "e.g. 0.0001 = 0.01% prevalence (P(aa))",
+
+      hFacts: "2) Add family facts (presets)",
+      btnMatGP: "+ Maternal grandparents",
+      btnPatGP: "+ Paternal grandparents",
+      btnMatUncle: "+ Maternal uncle/aunt",
+      btnPatUncle: "+ Paternal uncle/aunt",
+      btnMatSibling: "+ Sibling of mother",
+      btnPatSibling: "+ Sibling of father",
+      btnCousin: "+ Cousin (child of last uncle/aunt)",
+      cousinHint: "(uses the most recently added uncle/aunt)",
+      tipText: "Tip: add grandparents first so uncles/aunts are linked automatically.",
+
+      hPeople: "3) People (edit evidence)",
+      jsonSummary: "Generated JSON (debug)",
+
+      hCompute: "4) Compute",
+      motherLabel: "Mother ID:",
+      fatherLabel: "Father ID:",
+      computeBtn: "Compute",
+
+      childResultTitle: "Child result",
+      parentsTitle: "Parents posteriors",
+
+      sexLabel: "Sex:",
+      motherPill: "mother:",
+      fatherPill: "father:",
+      remove: "Remove",
+
+      errSelectParents: "Please select mother_id and father_id.",
+      errSameParents: "Mother and Father cannot be the same person.",
+      calculating: "Calculating...",
+      ok: "OK",
+      errPrefix: "Error: ",
+
+      alertNoUncle: "No recently added uncle/aunt. Add a maternal/paternal uncle/aunt first.",
+
+      pAffected: "P(affected = aa):",
+      pCarrier: "P(carrier = Aa):",
+      pUnaffected: "P(unaffected = AA):",
+      dist: "Distribution:"
+    },
+    de: {
+      subtitle: "Preset-UI → erzeugt automatisch Pedigree-JSON + unterstützt Soft Evidence + Hardy–Weinberg-Prior.",
+      langLabel: "Sprache:",
+      hPrior: "1) Krankheitseinstellungen (Prior)",
+      priorCarrierLabel: "Trägerfrequenz (P(Aa))",
+      priorPrevLabel: "Prävalenz (P(aa))",
+      valueLabel: "Wert:",
+      hintCarrier: "z.B. 0.02 = 2% Träger (P(Aa))",
+      hintPrev: "z.B. 0.0001 = 0.01% Prävalenz (P(aa))",
+
+      hFacts: "2) Familienfakten hinzufügen (Presets)",
+      btnMatGP: "+ Mütterliche Großeltern",
+      btnPatGP: "+ Väterliche Großeltern",
+      btnMatUncle: "+ Mütterlicher Onkel/Tante",
+      btnPatUncle: "+ Väterlicher Onkel/Tante",
+      btnMatSibling: "+ Geschwister der Mutter",
+      btnPatSibling: "+ Geschwister des Vaters",
+      btnCousin: "+ Cousin/Cousine (Kind des letzten Onkels/der letzten Tante)",
+      cousinHint: "(verwendet den zuletzt hinzugefügten Onkel/die letzte Tante)",
+      tipText: "Tipp: Füge zuerst Großeltern hinzu, damit Onkel/Tanten automatisch verknüpft werden.",
+
+      hPeople: "3) Personen (Evidenz bearbeiten)",
+      jsonSummary: "Erzeugtes JSON (Debug)",
+
+      hCompute: "4) Berechnen",
+      motherLabel: "Mutter-ID:",
+      fatherLabel: "Vater-ID:",
+      computeBtn: "Berechnen",
+
+      childResultTitle: "Ergebnis (Kind)",
+      parentsTitle: "Posterior der Eltern",
+
+      sexLabel: "Geschlecht:",
+      motherPill: "Mutter:",
+      fatherPill: "Vater:",
+      remove: "Entfernen",
+
+      errSelectParents: "Bitte mother_id und father_id auswählen.",
+      errSameParents: "Mutter und Vater dürfen nicht dieselbe Person sein.",
+      calculating: "Berechnung läuft...",
+      ok: "OK",
+      errPrefix: "Fehler: ",
+
+      alertNoUncle: "Kein zuletzt hinzugefügter Onkel/Tante. Bitte zuerst einen mütterlichen/väterlichen Onkel/Tante hinzufügen.",
+
+      pAffected: "P(betroffen = aa):",
+      pCarrier: "P(Träger = Aa):",
+      pUnaffected: "P(nicht betroffen = AA):",
+      dist: "Verteilung:"
+    }
+  };
+
+  let LANG = "en";
+  const t = (k) => I18N[LANG][k] ?? k;
+
+  function applyI18n() {
+    document.documentElement.lang = LANG;
+
+    document.getElementById("subtitle").textContent = t("subtitle");
+    document.getElementById("langLabel").textContent = t("langLabel");
+    document.getElementById("hPrior").textContent = t("hPrior");
+    document.getElementById("priorCarrierLabel").textContent = t("priorCarrierLabel");
+    document.getElementById("priorPrevLabel").textContent = t("priorPrevLabel");
+    document.getElementById("valueLabel").textContent = t("valueLabel");
+    document.getElementById("hFacts").textContent = t("hFacts");
+
+    document.getElementById("addMaternalGP").textContent = t("btnMatGP");
+    document.getElementById("addPaternalGP").textContent = t("btnPatGP");
+    document.getElementById("addMatUncle").textContent = t("btnMatUncle");
+    document.getElementById("addPatUncle").textContent = t("btnPatUncle");
+    document.getElementById("addMatSibling").textContent = t("btnMatSibling");
+    document.getElementById("addPatSibling").textContent = t("btnPatSibling");
+    document.getElementById("addCousinFromLast").textContent = t("btnCousin");
+    document.getElementById("cousinHint").textContent = t("cousinHint");
+    document.getElementById("tipText").textContent = t("tipText");
+
+    document.getElementById("hPeople").textContent = t("hPeople");
+    document.getElementById("jsonSummary").textContent = t("jsonSummary");
+
+    document.getElementById("hCompute").textContent = t("hCompute");
+    document.getElementById("motherLabel").textContent = t("motherLabel");
+    document.getElementById("fatherLabel").textContent = t("fatherLabel");
+    document.getElementById("computeBtn").textContent = t("computeBtn");
+
+    document.getElementById("childResultTitle").textContent = t("childResultTitle");
+    document.getElementById("parentsTitle").textContent = t("parentsTitle");
+
+    updatePriorInputConstraints();
+    updatePriorHint();
+    renderPeople(); // refresh labels (remove/sex pills)
+  }
+
+  // DOMAIN ENUMS (labels-> above)
+  const PHENOTYPES = [
+    ["unknown",        { en: "Unknown",             de: "Unbekannt" }],
+    ["unaffected",     { en: "Unaffected",          de: "Nicht betroffen" }],
+    ["suspected_affected", { en: "Suspected affected", de: "Verdacht (betroffen)" }],
+    ["confirmed_affected", { en: "Confirmed affected", de: "Bestätigt betroffen" }]
+  ];
+  const CARRIER_TESTS = [
+    ["unknown",  { en: "No test / unknown",     de: "Kein Test / unbekannt" }],
+    ["negative", { en: "Carrier test negative", de: "Träger-Test negativ" }],
+    ["positive", { en: "Carrier test positive", de: "Träger-Test positiv" }]
+  ];
+
+  // DEFAULT
+  let people = [
+    { id: "mother", sex: "F", phenotype: "unaffected", carrier_test: "unknown", mother: null, father: null },
+    { id: "father", sex: "M", phenotype: "unaffected", carrier_test: "unknown", mother: null, father: null },
+  ];
+  let lastUncleAuntId = null;
+
+  // HELPERS
+  const elPeopleList = document.getElementById("peopleList");
+  const jsonBox = document.getElementById("jsonBox");
+  const motherSelect = document.getElementById("motherId");
+  const fatherSelect = document.getElementById("fatherId");
+  const statusMsg = document.getElementById("statusMsg");
+  const resultBox = document.getElementById("resultBox");
+  const parentsBox = document.getElementById("parentsBox");
+  const priorHint = document.getElementById("priorHint");
+  const priorInput = document.getElementById("priorValue");
+
+  function uniqId(base) {
+    let i = 1;
+    while (people.some(p => p.id === `${base}_${i}`)) i++;
+    return `${base}_${i}`;
+  }
+
+  function ensurePerson(id, defaults) {
+    let p = people.find(x => x.id === id);
+    if (p) return p;
+    p = { id, sex: null, phenotype: "unknown", carrier_test: "unknown", mother: null, father: null, ...defaults };
+    people.push(p);
+    return p;
+  }
+
+  function buildRequestJson() {
+    const priorMode = document.querySelector('input[name="priorMode"]:checked').value;
+    const priorValue = parseFloat(priorInput.value);
+
+    return {
+      pedigree: {
+        prior: { mode: priorMode, value: priorValue },
+        people: people.map(p => ({
+          id: p.id,
+          sex: p.sex,
+          phenotype: p.phenotype,
+          carrier_test: p.carrier_test,
+          mother: p.mother,
+          father: p.father
+        }))
+      },
+      mother_id: motherSelect.value,
+      father_id: fatherSelect.value,
+      target_label: "child"
+    };
+  }
+
+  function renderParentSelectors() {
+    motherSelect.innerHTML = "";
+    fatherSelect.innerHTML = "";
+    for (const p of people) {
+      motherSelect.appendChild(new Option(p.id, p.id));
+      fatherSelect.appendChild(new Option(p.id, p.id));
+    }
+    if ([...motherSelect.options].some(o => o.value === "mother")) motherSelect.value = "mother";
+    if ([...fatherSelect.options].some(o => o.value === "father")) fatherSelect.value = "father";
+  }
+
+  function makeSelect(options, value, onChange) {
+    const s = document.createElement("select");
+    for (const [val, labels] of options) {
+      s.appendChild(new Option(labels[LANG], val));
+    }
+    s.value = value;
+    s.onchange = () => onChange(s.value);
+    return s;
+  }
+
+  function renderPeople() {
+    elPeopleList.innerHTML = "";
+
+    for (const p of people) {
+      const row = document.createElement("div");
+      row.className = "person";
+
+      const idCell = document.createElement("div");
+      const sexText = p.sex ? `${t("sexLabel")} ${p.sex}` : "";
+      idCell.innerHTML = `<b>${p.id}</b><div class="small">${sexText}</div>`;
+
+      const phenSel = makeSelect(PHENOTYPES, p.phenotype, (v) => { p.phenotype = v; syncJson(); });
+      const testSel = makeSelect(CARRIER_TESTS, p.carrier_test, (v) => { p.carrier_test = v; syncJson(); });
+
+      const parentsCell = document.createElement("div");
+      parentsCell.innerHTML = `
+        <div class="small">
+          ${t("motherPill")} <span class="pill">${p.mother ?? "—"}</span>
+          ${t("fatherPill")} <span class="pill">${p.father ?? "—"}</span>
+        </div>
+      `;
+
+      const removeBtn = document.createElement("button");
+      removeBtn.textContent = t("remove");
+      removeBtn.disabled = (p.id === "mother" || p.id === "father");
+      removeBtn.onclick = () => {
+        const removeId = p.id;
+        people = people.filter(x => x.id !== removeId);
+        for (const x of people) {
+          if (x.mother === removeId) x.mother = null;
+          if (x.father === removeId) x.father = null;
+        }
+        if (lastUncleAuntId === removeId) lastUncleAuntId = null;
+        renderAll();
+      };
+
+      row.appendChild(idCell);
+      row.appendChild(phenSel);
+      row.appendChild(testSel);
+      row.appendChild(parentsCell);
+      row.appendChild(removeBtn);
+
+      elPeopleList.appendChild(row);
+    }
+  }
+
+  function syncJson() {
+    const payload = buildRequestJson();
+    jsonBox.textContent = JSON.stringify(payload, null, 2);
+  }
+
+  function renderAll() {
+    renderParentSelectors();
+    renderPeople();
+    syncJson();
+  }
+
+  function updatePriorHint() {
+    const mode = document.querySelector('input[name="priorMode"]:checked').value;
+    priorHint.textContent = mode === "carrier_freq" ? t("hintCarrier") : t("hintPrev");
+  }
+
+  // FIX: dynamically change constraints based on mode (carrier_freq vs prevalence)
+  function updatePriorInputConstraints() {
+    const mode = document.querySelector('input[name="priorMode"]:checked').value;
+
+    if (mode === "carrier_freq") {
+      priorInput.min = "0.0000001";
+      priorInput.max = "0.4999999";
+      priorInput.step = "0.0000001";
+      if (!priorInput.value) priorInput.value = "0.02";
+    } else {
+      // prevalence
+      priorInput.min = "0.0000000001";
+      priorInput.max = "0.9999999";
+      priorInput.step = "0.0000000001";
+      if (!priorInput.value) priorInput.value = "0.0001";
+    }
+
+    // Clamp current value into range (prevents stale invalid value when switching)
+    const v = parseFloat(priorInput.value);
+    const min = parseFloat(priorInput.min);
+    const max = parseFloat(priorInput.max);
+    if (!Number.isFinite(v) || v <= 0) {
+      priorInput.value = mode === "carrier_freq" ? "0.02" : "0.0001";
+    } else if (v < min) {
+      priorInput.value = String(min);
+    } else if (v > max) {
+      priorInput.value = String(max);
+    }
+  }
+
+  document.querySelectorAll('input[name="priorMode"]').forEach(r =>
+    r.addEventListener("change", () => {
+      updatePriorInputConstraints();
+      updatePriorHint();
+      syncJson();
+    })
+  );
+  priorInput.addEventListener("input", syncJson);
+
+  // ---------------- Presets ----------------
+  document.getElementById("addMaternalGP").onclick = () => {
+    ensurePerson("mgm", { sex: "F", phenotype: "unknown" });
+    ensurePerson("mgf", { sex: "M", phenotype: "unknown" });
+    const mother = ensurePerson("mother", {});
+    mother.mother = "mgm";
+    mother.father = "mgf";
+    renderAll();
+  };
+
+  document.getElementById("addPaternalGP").onclick = () => {
+    ensurePerson("pgm", { sex: "F", phenotype: "unknown" });
+    ensurePerson("pgf", { sex: "M", phenotype: "unknown" });
+    const father = ensurePerson("father", {});
+    father.mother = "pgm";
+    father.father = "pgf";
+    renderAll();
+  };
+
+  document.getElementById("addMatUncle").onclick = () => {
+    ensurePerson("mgm", { sex: "F" });
+    ensurePerson("mgf", { sex: "M" });
+    const id = uniqId("mat_uncle");
+    const u = ensurePerson(id, { sex: "M", phenotype: "unknown" });
+    u.mother = "mgm";
+    u.father = "mgf";
+    lastUncleAuntId = id;
+    renderAll();
+  };
+
+  document.getElementById("addPatUncle").onclick = () => {
+    ensurePerson("pgm", { sex: "F" });
+    ensurePerson("pgf", { sex: "M" });
+    const id = uniqId("pat_uncle");
+    const u = ensurePerson(id, { sex: "M", phenotype: "unknown" });
+    u.mother = "pgm";
+    u.father = "pgf";
+    lastUncleAuntId = id;
+    renderAll();
+  };
+
+  document.getElementById("addMatSibling").onclick = () => {
+    ensurePerson("mgm", { sex: "F" });
+    ensurePerson("mgf", { sex: "M" });
+    const id = uniqId("mat_sib");
+    const s = ensurePerson(id, { sex: "F", phenotype: "unknown" });
+    s.mother = "mgm";
+    s.father = "mgf";
+    renderAll();
+  };
+
+  document.getElementById("addPatSibling").onclick = () => {
+    ensurePerson("pgm", { sex: "F" });
+    ensurePerson("pgf", { sex: "M" });
+    const id = uniqId("pat_sib");
+    const s = ensurePerson(id, { sex: "M", phenotype: "unknown" });
+    s.mother = "pgm";
+    s.father = "pgf";
+    renderAll();
+  };
+
+  document.getElementById("addCousinFromLast").onclick = () => {
+    if (!lastUncleAuntId) {
+      alert(t("alertNoUncle"));
+      return;
+    }
+
+    const partnerId = uniqId("partner");
+    const partner = ensurePerson(partnerId, { sex: "F", phenotype: "unknown", mother: null, father: null });
+
+    const cousinId = uniqId("cousin");
+    const cousin = ensurePerson(cousinId, { sex: "M", phenotype: "unknown" });
+
+    const ua = people.find(p => p.id === lastUncleAuntId);
+    if (!ua) return;
+
+    if (ua.sex === "F") {
+      cousin.mother = ua.id;
+      cousin.father = partner.id;
+    } else {
+      cousin.mother = partner.id;
+      cousin.father = ua.id;
+    }
+
+    renderAll();
+  };
+
+  // Better error parsing (FastAPI often returns JSON {"detail": "..."} )
+  async function readErrorMessage(res) {
+    try {
+      const data = await res.json();
+      if (data && typeof data.detail === "string") return data.detail;
+      return JSON.stringify(data);
+    } catch {
+      try {
+        return await res.text();
+      } catch {
+        return `HTTP ${res.status}`;
+      }
+    }
+  }
+
+  document.getElementById("computeBtn").onclick = async () => {
+    statusMsg.textContent = "";
+    resultBox.textContent = "—";
+    parentsBox.textContent = "—";
+
+    const payload = buildRequestJson();
+    if (!payload.mother_id || !payload.father_id) {
+      statusMsg.innerHTML = `<span class="danger">${t("errSelectParents")}</span>`;
+      return;
+    }
+    if (payload.mother_id === payload.father_id) {
+      statusMsg.innerHTML = `<span class="danger">${t("errSameParents")}</span>`;
+      return;
+    }
+
+    statusMsg.textContent = t("calculating");
+
+    try {
+      const res = await fetch("http://localhost:8000/api/compute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const msg = await readErrorMessage(res);
+        throw new Error(msg || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      const pct = (x) => (x * 100).toFixed(2) + "%";
+
+      statusMsg.innerHTML = `<span class="ok">${t("ok")}</span>`;
+      resultBox.innerHTML = `
+        <div><b>${t("pAffected")}</b> ${pct(data.p_child_affected)}</div>
+        <div><b>${t("pCarrier")}</b> ${pct(data.p_child_carrier)}</div>
+        <div><b>${t("pUnaffected")}</b> ${pct(data.p_child_unaffected)}</div>
+        <div class="small"><b>${t("dist")}</b> AA=${pct(data.child_distribution.AA)}, Aa=${pct(data.child_distribution.Aa)}, aa=${pct(data.child_distribution.aa)}</div>
+      `;
+
+      parentsBox.innerHTML = `
+        <div><b>Mother</b> AA=${pct(data.mother_posterior.AA)} | Aa=${pct(data.mother_posterior.Aa)} | aa=${pct(data.mother_posterior.aa)}</div>
+        <div><b>Father</b> AA=${pct(data.father_posterior.AA)} | Aa=${pct(data.father_posterior.Aa)} | aa=${pct(data.father_posterior.aa)}</div>
+      `;
+
+    } catch (e) {
+      statusMsg.innerHTML = `<span class="danger">${t("errPrefix")}${String(e.message || e)}</span>`;
+    }
+  };
+
+  // init
+  document.getElementById("langSelect").addEventListener("change", (e) => {
+    LANG = e.target.value;
+    applyI18n();
+    syncJson();
+  });
+
+  applyI18n();
+  updatePriorInputConstraints();
+  updatePriorHint();
+  renderAll();
+</script>
+</body>
+</html>
