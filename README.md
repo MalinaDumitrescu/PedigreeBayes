@@ -167,13 +167,3 @@ The system correctly increases the mother’s carrier probability due to family 
 
 (These limitations are intentional for now)
 
----
-
-## Disclaimer
-
-This project is for **educational purposes only**.
-It is **not** a medical device and must not be used for clinical decision-making.
-PedigreeRisk was built to explore how classical genetics, Hardy–Weinberg equilibrium, and Bayesian inference interact in realistic family scenarios.
-
-No AI, no machine learning, just explicit probability theory.
-
